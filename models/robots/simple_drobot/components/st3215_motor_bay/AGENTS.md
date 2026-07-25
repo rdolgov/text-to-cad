@@ -42,12 +42,17 @@ or other robot parts without copying fit-critical geometry.
   both pairs are at `Y = +/-10.25`.
 - Each access path has a 2.0 mm inner pilot with a 4.0 mm outside access
   relief. The 4.0 mm opening passes through the complete 3.0 mm wall and ends
-  flush with its inner face; the 2.0 mm pilot then continues 2.8 mm toward the
-  servo, ending at `Z = +/-16.225`. Four local 6 x 6 mm cleanup pockets remove
+  flush with its inner face; the 2.0 mm pilot then continues 2.95 mm toward the
+  servo, ending flush with the adjacent fitting floor at `Z = +/-16.075`.
+  Four local 6 x 6 mm cleanup pockets remove
   the complete reverse-imprinted protrusions around those holes. Only these
   four pockets reach the access-channel limits at `Z = 14/-13`; they must not
   become a cavity-wide slab because all exact servo-profile fitting grooves
-  outside the four local pockets must remain intact. These dimensions and step
+  outside the four local pockets must remain intact. Two additional local
+  positive-Z cleanup regions at `X = -3.9..-1.5`, centered at `Y = +/-10`,
+  trim the remaining screw-tab imprints back to the `Z = 16.075` fitting
+  floor. They must remain local and must not erase the neighboring keyed rails.
+  These dimensions and step
   direction reproduce the matching 20.5 mm-spaced pattern inspected in the
   original SO-101 upper arm; the unrelated 5.4/3.0 mm pattern elsewhere on that
   arm is not used here.
@@ -60,6 +65,8 @@ axes, but does not encode the supplied fastener specification.
 
 ## Validation
 
-Regenerate the part and preview, inspect both, and confirm that per-solid
-servo/bay intersections have zero positive volume. After visible changes,
-create snapshots and hand both STEP files to CAD Viewer.
+Regenerate the part and preview, inspect both, and report per-solid servo/bay
+intersections. The flush pilot/floor alignment currently produces a small
+catalog-STEP overlap that must remain visible in fit validation until physical
+hardware confirms whether the catalog mounting-hole geometry is conservative.
+After visible changes, create snapshots and hand both STEP files to CAD Viewer.

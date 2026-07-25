@@ -53,11 +53,17 @@ SERVO_TOP_MOUNT_HOLE_X_MM = -6.8117
 SERVO_BOTTOM_MOUNT_HOLE_X_MM = -3.0617
 SERVO_MOUNT_THROUGH_DIAMETER_MM = 2.0
 SERVO_MOUNT_COUNTERBORE_DIAMETER_MM = 4.0
-SERVO_MOUNT_INNER_PILOT_DEPTH_MM = 2.8
+SERVO_MOUNT_INNER_PILOT_DEPTH_MM = 2.95
 # Construction clearance erases the imported servo's reverse-imprinted holes;
 # concentric sleeves added afterward establish the smaller finished diameters.
 SERVO_MOUNT_PROFILE_CLEARANCE_DIAMETER_MM = 5.4
 SERVO_MOUNT_LOCAL_CLEANUP_SIZE_MM = 6.0
+# The imported profile leaves two connected screw-tab imprints beside the
+# positive-Z fitting floor.  Trim only their measured local envelope.
+SERVO_TOP_PROFILE_PROTRUSION_MIN_X_MM = -3.9
+SERVO_TOP_PROFILE_PROTRUSION_MAX_X_MM = -1.5
+SERVO_TOP_PROFILE_PROTRUSION_CENTER_Y_MM = 10.0
+SERVO_TOP_PROFILE_PROTRUSION_SIZE_Y_MM = 5.0
 SERVO_TOP_MOUNT_FACE_Z_MM = 19.025
 SERVO_BOTTOM_MOUNT_FACE_Z_MM = -19.025
 SERVO_TOP_ACCESS_REACH_Z_MM = 14.0
@@ -226,6 +232,50 @@ def _servo_mount_local_access_cleanup(
         )
         cleanup_cutters.append(bottom_local & bottom_clip)
     return cleanup_cutters
+
+
+def _servo_top_profile_protrusion_cleanup(
+    cavity_min_x: float,
+    cavity_max_x: float,
+    overtravel: float,
+) -> list[Shape]:
+    """Trim the paired screw-tab imprints flush with the top fitting floor."""
+    requested_min_x = float(SERVO_TOP_PROFILE_PROTRUSION_MIN_X_MM)
+    requested_max_x = float(SERVO_TOP_PROFILE_PROTRUSION_MAX_X_MM)
+    center_y = float(SERVO_TOP_PROFILE_PROTRUSION_CENTER_Y_MM)
+    size_y = float(SERVO_TOP_PROFILE_PROTRUSION_SIZE_Y_MM)
+    reach_z = float(SERVO_TOP_ACCESS_REACH_Z_MM)
+    floor_z = (
+        float(SERVO_TOP_MOUNT_FACE_Z_MM)
+        - float(SERVO_MOUNT_INNER_PILOT_DEPTH_MM)
+    )
+    min_x = max(requested_min_x, cavity_min_x)
+    max_x = min(requested_max_x, cavity_max_x)
+    span_x = max_x - min_x
+    depth_z = floor_z - reach_z
+
+    if min(span_x, size_y, depth_z, overtravel) <= 0.0:
+        raise ValueError("Top profile-protrusion cleanup dimensions must be positive")
+
+    cutters = []
+    for y in (-center_y, center_y):
+        cutters.append(
+            Box(
+                span_x,
+                size_y,
+                depth_z + overtravel,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+            ).moved(
+                Location(
+                    (
+                        (min_x + max_x) / 2.0,
+                        y,
+                        reach_z - overtravel,
+                    )
+                )
+            )
+        )
+    return cutters
 
 
 def _add_servo_mount_step_sleeves(
@@ -472,6 +522,15 @@ def gen_step() -> Shape:
         bay = _largest_connected_solid(
             bay - cleanup_cutter,
             "ST3215 local mount-zone cleanup",
+        )
+    for cleanup_cutter in _servo_top_profile_protrusion_cleanup(
+        cavity_min_x,
+        cavity_max_x,
+        overtravel,
+    ):
+        bay = _largest_connected_solid(
+            bay - cleanup_cutter,
+            "ST3215 top profile-protrusion cleanup",
         )
     for access_cutter in _servo_mount_access_cutters(outer_z, overtravel):
         bay = _largest_connected_solid(
