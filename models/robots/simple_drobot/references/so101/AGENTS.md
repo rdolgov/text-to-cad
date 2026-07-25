@@ -16,17 +16,20 @@ to `C:\Users\roman\Documents\dev\cad\text-to-cad`.
 ## Folder layout
 
 - Use one subfolder per part, such as `upper_arm/`, `lower_arm/`, or `foot/`.
-- Keep a part's immutable reference STEP, editable Python generator, generated
-  STEP, hidden viewer sidecars, and `reviews/` directory together inside that
-  part subfolder.
+- Keep a part's immutable reference STEP, compatibility generator, generated
+  reference-path STEP, hidden viewer sidecars, and `reviews/` directory together
+  inside that part subfolder. Reusable completed parts belong under
+  `models/robots/simple_drobot/components/`.
 - Keep this `AGENTS.md` at the `so101/` level so its guidance applies to every
   part subfolder.
 
 ## Files and provenance
 
 - `upper_arm/Upper_arm_SO101.step` is the immutable Autodesk-exported reference.
-- `upper_arm/Upper_arm_SO101_editable.py` is the source of truth for all new
-  upper-arm edits.
+- `upper_arm/Upper_arm_SO101_editable.py` is a compatibility entry point for
+  existing preview and regeneration workflows.
+- `../../components/so101_upper_arm/Upper_arm_SO101.py` is the source of truth
+  for new upper-arm edits, and its sibling STEP is the reusable component.
 - `upper_arm/Upper_arm_SO101_editable.step` is generated from the Python
   source; never edit the generated STEP directly.
 - `upper_arm/reviews/` contains the upper-arm verification snapshots.
@@ -63,23 +66,29 @@ hardware is ST3215 or ST3215-HS before finalizing a fit-critical interface.
   provides 0.085 mm of boolean overtravel.
 - The resulting part remains one solid with bounds approximately
   X -29.0 to 77.084989 mm, Y 0 to 24 mm, and Z -35.6 to 31.7 mm.
-- A preliminary ST3215 rear-body socket now extends from that cut end toward
-  negative X. The exact catalog servo is aligned lengthwise with the arm:
+- The reusable `components/st3215_motor_bay/ST3215_rear_motor_bay.py` component
+  now extends from that cut end toward negative X. The common source is imported
+  unchanged rather than copying its fit-critical cavity. The exact catalog
+  servo is aligned lengthwise with the arm:
   servo local X follows global X, local Z follows global -Y, and local Y
   follows global +Z.
-- The socket captures only the rear 14.5 mm of the case, leaving the horn and
-  passive output outside on the global +/-Y sides. Its cavity is cut from the
-  exact catalog rear-case solids, so the raised connector housing and case
-  steps become matching negative grooves. Current test-fit assumptions are
-  0.25 mm clearance per global-Y side, 0.125 mm clearance per global-Z side,
-  3.0 mm walls, a 1.5 mm stop rim, and a rear cable window.
+- The bay captures only the rear case, leaving the horn and passive output
+  outside on the global +/-Y sides. Its cavity, access holes, and fitting
+  surfaces remain owned by the reusable bay component.
+- The bay's `X=0` datum is placed at global `X=-28.2`, overlapping the trimmed
+  arm edge by 0.8 mm. A four-section rounded loft runs from `X=-29.4` through
+  `X=-20.0`, tapering the wider bay into the arm and closing the short gap
+  between the arm's upper and lower edge lobes.
+- The common bay's attachment wall is closed; a later consuming assembly must
+  add a suitable cable route before physical use.
 - `upper_arm/Upper_arm_SO101_ST3215_preview.py` generates a non-printable
   installed-fit assembly using the exact catalog servo.
-- The printable socket version is one valid solid with bounds approximately
-  X -44.4 to 77.084989 mm, Y -3.6117 to 27.6117 mm, and Z -35.6 to 31.7 mm.
+- The printable fused version is one valid solid with bounds approximately
+  X -44.2 to 77.084989 mm, Y -3.65 to 27.65 mm, and Z -35.6 to 31.7 mm.
 - In the fit preview, the servo rear face and socket stop both lie at
-  X -29.9 mm; the installed servo extends to X -75.1234 mm. Per-solid boolean
-  checks found no positive-volume servo/arm collision.
+  X -29.7 mm; the installed servo extends to approximately X -74.9234 mm.
+  The current exact-catalog fit check retains the common bay's documented
+  0.873657 mm3 pilot/fitting-floor overlap in one servo solid.
 
 ## Modeling contract
 
@@ -136,6 +145,7 @@ views.
 From the repository root:
 
 ```powershell
+python skills/cad/scripts/step models/robots/simple_drobot/components/so101_upper_arm/Upper_arm_SO101.py
 python skills/cad/scripts/step models/robots/simple_drobot/references/so101/upper_arm/Upper_arm_SO101_editable.py
 python skills/cad/scripts/inspect refs models/robots/simple_drobot/references/so101/upper_arm/Upper_arm_SO101_editable.step --facts --planes --positioning
 python skills/cad/scripts/inspect diff models/robots/simple_drobot/references/so101/upper_arm/Upper_arm_SO101.step models/robots/simple_drobot/references/so101/upper_arm/Upper_arm_SO101_editable.step --planes
