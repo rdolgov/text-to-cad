@@ -23,6 +23,7 @@ from build123d import (
     Align,
     Box,
     Cylinder,
+    Edge,
     Face,
     GeomType,
     Location,
@@ -31,6 +32,7 @@ from build123d import (
     Wire,
     extrude,
     import_step,
+    loft,
 )
 
 
@@ -83,6 +85,13 @@ SERVO_BOTTOM_MOUNT_FACE_Z_MM = -19.025
 SERVO_TOP_ACCESS_REACH_Z_MM = 14.0
 SERVO_BOTTOM_ACCESS_REACH_Z_MM = -13.0
 SERVO_LOWER_FITTING_FLOOR_Z_MM = -16.175
+SERVO_LOWER_SIDE_RECESS_MIN_X_MM = -6.0617
+SERVO_LOWER_SIDE_RECESS_INNER_Y_MM = 7.25
+SERVO_UPPER_SIDE_POCKET_FACE_X_MM = -1.5
+SERVO_UPPER_SIDE_POCKET_CENTER_Y_MM = 10.0
+SERVO_UPPER_SIDE_POCKET_SIZE_Y_MM = 5.0
+SERVO_UPPER_SIDE_POCKET_MIN_Z_MM = 13.4
+SERVO_UPPER_SIDE_POCKET_MAX_Z_MM = 16.075
 
 # Public datum: the outer flat face used to attach this bay to another part.
 ATTACHMENT_DATUM_X_MM = 0.0
@@ -535,6 +544,190 @@ def _extend_rear_contact_face_to_lower_floor(bay: Shape) -> Shape:
     )
 
 
+def _extend_upper_side_pockets_to_main_wall(
+    bay: Shape,
+    inner_y: float,
+) -> Shape:
+    """Replace both upper molded recesses with the neighboring wall planes."""
+    pocket_face_x = float(SERVO_UPPER_SIDE_POCKET_FACE_X_MM)
+    pocket_center_y = float(SERVO_UPPER_SIDE_POCKET_CENTER_Y_MM)
+    pocket_size_y = float(SERVO_UPPER_SIDE_POCKET_SIZE_Y_MM)
+    pocket_min_z = float(SERVO_UPPER_SIDE_POCKET_MIN_Z_MM)
+    pocket_max_z = float(SERVO_UPPER_SIDE_POCKET_MAX_Z_MM)
+    side_wall_y = inner_y / 2.0
+    coordinate_tolerance = 1.0e-5
+
+    main_wall_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and face.normal_at().X < -0.99
+        and abs(face.bounding_box().min.X + 1.69544) <= 2.0e-4
+        and abs(face.bounding_box().max.X + 1.6117) <= coordinate_tolerance
+        and abs(face.bounding_box().min.Z - 8.575) <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z - 14.574975) <= 2.0e-4
+        and face.bounding_box().size.Y > 20.0
+    ]
+    pocket_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and face.normal_at().X < -0.99
+        and abs(face.center().X - pocket_face_x) <= coordinate_tolerance
+        and abs(abs(face.center().Y) - pocket_center_y) <= coordinate_tolerance
+        and abs(face.bounding_box().size.Y - pocket_size_y)
+        <= coordinate_tolerance
+        and abs(face.bounding_box().min.Z - pocket_min_z)
+        <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z - pocket_max_z)
+        <= coordinate_tolerance
+    ]
+    upper_side_wall_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and abs(face.normal_at().Y) > 0.99
+        and abs(abs(face.center().Y) - side_wall_y) <= coordinate_tolerance
+        and abs(face.bounding_box().min.Z - 14.0) <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z - pocket_max_z)
+        <= coordinate_tolerance
+        and face.bounding_box().size.X > 1.5
+    ]
+    upper_recess_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.CYLINDER
+        and abs(face.bounding_box().min.Z - 14.0) <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z - pocket_max_z)
+        <= coordinate_tolerance
+        and abs(abs(face.center().Y) - 12.95) <= coordinate_tolerance
+    ]
+    upper_protrusion_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and abs(face.normal_at().Y) > 0.99
+        and abs(abs(face.center().Y) - 12.5) <= coordinate_tolerance
+        and abs(face.bounding_box().min.Z - pocket_min_z)
+        <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z - pocket_max_z)
+        <= coordinate_tolerance
+        and face.bounding_box().size.X > 2.0
+    ]
+    if (
+        len(main_wall_faces) != 1
+        or len(pocket_faces) != 2
+        or len(upper_side_wall_faces) != 4
+        or len(upper_recess_faces) != 2
+        or len(upper_protrusion_faces) != 2
+    ):
+        raise RuntimeError(
+            "Could not resolve both upper recesses and their neighboring walls"
+        )
+
+    main_wall = main_wall_faces[0]
+    wall_center = main_wall.center()
+    wall_normal = main_wall.normal_at()
+    if abs(wall_normal.X) <= coordinate_tolerance:
+        raise RuntimeError("Main wall cannot define an X position from height")
+
+    def wall_x_at(z: float) -> float:
+        return wall_center.X - (wall_normal.Z / wall_normal.X) * (
+            z - wall_center.Z
+        )
+
+    for pocket_face in pocket_faces:
+        pocket_bbox = pocket_face.bounding_box()
+        source_x = pocket_face.center().X
+        target_min_x = wall_x_at(pocket_bbox.min.Z)
+        target_max_x = wall_x_at(pocket_bbox.max.Z)
+        if min(target_min_x, target_max_x) >= source_x:
+            raise RuntimeError("Upper side-pocket extension points outside the cavity")
+
+        profile_wire = Wire.make_polygon(
+            [
+                Vector(source_x, pocket_bbox.min.Z),
+                Vector(source_x, pocket_bbox.max.Z),
+                Vector(target_max_x, pocket_bbox.max.Z),
+                Vector(target_min_x, pocket_bbox.min.Z),
+            ],
+            close=True,
+        )
+        profile_face = Face(profile_wire).moved(
+            Location((0.0, pocket_bbox.min.Y, 0.0), (90.0, 0.0, 0.0))
+        )
+        extension = extrude(
+            profile_face,
+            amount=pocket_bbox.size.Y,
+            dir=(0.0, 1.0, 0.0),
+        )
+        bay = _largest_connected_solid(
+            bay.fuse(extension),
+            "ST3215 upper side-pocket extension",
+        )
+
+    recess_min_x = min(
+        face.bounding_box().min.X for face in upper_side_wall_faces
+    )
+    recess_outer_y = max(
+        max(abs(face.bounding_box().min.Y), abs(face.bounding_box().max.Y))
+        for face in upper_recess_faces
+    )
+    trim_inner_y = min(
+        min(
+            abs(face.bounding_box().min.Y),
+            abs(face.bounding_box().max.Y),
+        )
+        for face in pocket_faces
+    )
+    if not trim_inner_y < side_wall_y < recess_outer_y:
+        raise RuntimeError("Upper recess walls do not bracket the target side wall")
+
+    target_min_x = wall_x_at(pocket_min_z)
+    target_max_x = wall_x_at(pocket_max_z)
+    side_profile_wire = Wire.make_polygon(
+        [
+            Vector(recess_min_x, pocket_min_z),
+            Vector(recess_min_x, pocket_max_z),
+            Vector(target_max_x, pocket_max_z),
+            Vector(target_min_x, pocket_min_z),
+        ],
+        close=True,
+    )
+
+    for y_sign in (-1.0, 1.0):
+        fill_start_y = -recess_outer_y if y_sign < 0.0 else side_wall_y
+        fill_depth_y = recess_outer_y - side_wall_y
+        fill_face = Face(side_profile_wire).moved(
+            Location((0.0, fill_start_y, 0.0), (90.0, 0.0, 0.0))
+        )
+        fill_extension = extrude(
+            fill_face,
+            amount=fill_depth_y,
+            dir=(0.0, 1.0, 0.0),
+        )
+        bay = _largest_connected_solid(
+            bay.fuse(fill_extension),
+            "ST3215 upper side-wall recess fill",
+        )
+
+        trim_start_y = -side_wall_y if y_sign < 0.0 else trim_inner_y
+        trim_depth_y = side_wall_y - trim_inner_y
+        trim_face = Face(side_profile_wire).moved(
+            Location((0.0, trim_start_y, 0.0), (90.0, 0.0, 0.0))
+        )
+        trim_extension = extrude(
+            trim_face,
+            amount=trim_depth_y,
+            dir=(0.0, 1.0, 0.0),
+        )
+        bay = _largest_connected_solid(
+            bay - trim_extension,
+            "ST3215 upper side-wall protrusion trim",
+        )
+    return bay
+
+
 def _extend_bottom_mount_contact_faces_to_floor(bay: Shape) -> Shape:
     """Raise the paired lower contact profiles to the lower fitting floor."""
     bottom_mount_face_z = float(SERVO_BOTTOM_MOUNT_FACE_Z_MM)
@@ -564,6 +757,151 @@ def _extend_bottom_mount_contact_faces_to_floor(bay: Shape) -> Shape:
         bay = _largest_connected_solid(
             bay.fuse(extension),
             "ST3215 lower contact-profile extension",
+        )
+    return bay
+
+
+def _replace_lower_side_recesses_with_wall_continuations(
+    bay: Shape,
+    outer_y: float,
+) -> Shape:
+    """Continue the lower rear, side, and rounded walls through both recesses."""
+    top_z = float(SERVO_BOTTOM_ACCESS_REACH_Z_MM)
+    bottom_z = (
+        float(SERVO_BOTTOM_MOUNT_FACE_Z_MM)
+        + float(SERVO_MOUNT_INNER_PILOT_DEPTH_MM)
+    )
+    min_x = float(SERVO_LOWER_SIDE_RECESS_MIN_X_MM)
+    inner_y = float(SERVO_LOWER_SIDE_RECESS_INNER_Y_MM)
+    outer_side_y = outer_y / 2.0
+    coordinate_tolerance = 2.0e-4
+
+    main_wall_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and face.normal_at().X < -0.99
+        and face.normal_at().Z > 0.01
+        and abs(face.bounding_box().min.Z + 14.675146)
+        <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z + 4.675)
+        <= coordinate_tolerance
+        and face.bounding_box().size.Y > 20.0
+    ]
+    side_wall_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and abs(face.normal_at().Y) > 0.99
+        and face.normal_at().Z > 0.01
+        and abs(face.bounding_box().min.Z + 14.675146)
+        <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z + 4.675)
+        <= coordinate_tolerance
+        and face.bounding_box().size.X > 12.0
+    ]
+    corner_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.CYLINDER
+        and abs(face.bounding_box().min.Z - top_z) <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z + 4.675)
+        <= coordinate_tolerance
+        and abs(face.center().Y) > 10.0
+        and abs(float(face.radius) - 2.0) <= coordinate_tolerance
+    ]
+    if (
+        len(main_wall_faces) != 1
+        or len(side_wall_faces) != 2
+        or len(corner_faces) != 2
+    ):
+        raise RuntimeError(
+            "Could not resolve the lower neighboring rear, side, and corner walls"
+        )
+
+    main_wall = main_wall_faces[0]
+    positive_side_wall = max(side_wall_faces, key=lambda face: face.center().Y)
+    corner_radius = float(corner_faces[0].radius)
+
+    def plane_x_at(face: Face, z: float) -> float:
+        center = face.center()
+        normal = face.normal_at()
+        if abs(normal.X) <= coordinate_tolerance:
+            raise RuntimeError("Lower rear wall cannot define X from height")
+        return center.X - (normal.Z / normal.X) * (z - center.Z)
+
+    def plane_y_at(face: Face, z: float) -> float:
+        center = face.center()
+        normal = face.normal_at()
+        if abs(normal.Y) <= coordinate_tolerance:
+            raise RuntimeError("Lower side wall cannot define Y from height")
+        return center.Y - (normal.Z / normal.Y) * (z - center.Z)
+
+    def cavity_profile(z: float, y_sign: float) -> Face:
+        main_x = plane_x_at(main_wall, z)
+        side_y = abs(plane_y_at(positive_side_wall, z))
+        corner_x = main_x - corner_radius
+        corner_y = side_y - corner_radius
+        diagonal_offset = corner_radius / (2.0**0.5)
+
+        if y_sign > 0.0:
+            start = Vector(min_x, inner_y, z)
+            rear_start = Vector(main_x, inner_y, z)
+            arc_start = Vector(main_x, corner_y, z)
+            arc_mid = Vector(
+                corner_x + diagonal_offset,
+                corner_y + diagonal_offset,
+                z,
+            )
+            arc_end = Vector(corner_x, side_y, z)
+            side_end = Vector(min_x, side_y, z)
+        else:
+            start = Vector(min_x, -inner_y, z)
+            rear_start = Vector(min_x, -side_y, z)
+            arc_start = Vector(corner_x, -side_y, z)
+            arc_mid = Vector(
+                corner_x + diagonal_offset,
+                -(corner_y + diagonal_offset),
+                z,
+            )
+            arc_end = Vector(main_x, -corner_y, z)
+            side_end = Vector(main_x, -inner_y, z)
+
+        profile_wire = Wire(
+            [
+                Edge.make_line(start, rear_start),
+                Edge.make_line(rear_start, arc_start),
+                Edge.make_three_point_arc(arc_start, arc_mid, arc_end),
+                Edge.make_line(arc_end, side_end),
+                Edge.make_line(side_end, start),
+            ]
+        )
+        return Face(profile_wire)
+
+    for y_sign in (-1.0, 1.0):
+        cavity = loft(
+            [
+                cavity_profile(top_z, y_sign),
+                cavity_profile(bottom_z, y_sign),
+            ],
+            ruled=True,
+        )
+        patch_min_y = inner_y if y_sign > 0.0 else -outer_side_y
+        patch = Box(
+            -min_x,
+            outer_side_y - inner_y,
+            top_z - bottom_z,
+            align=(Align.MIN, Align.MIN, Align.MIN),
+        ).moved(Location((min_x, patch_min_y, bottom_z)))
+        wall_continuation = patch - cavity
+
+        bay = _largest_connected_solid(
+            bay - cavity,
+            "ST3215 lower side-recess clearance",
+        )
+        bay = _largest_connected_solid(
+            bay.fuse(wall_continuation),
+            "ST3215 lower wall continuation",
         )
     return bay
 
@@ -684,9 +1022,16 @@ def gen_step() -> Shape:
     bay = _add_servo_mount_step_sleeves(bay, outer_z, overtravel)
     bay = _extend_top_mount_contact_faces_to_floor(bay)
     bay = _extend_rear_contact_face_to_lower_floor(bay)
+    bay = _extend_upper_side_pockets_to_main_wall(bay, inner_y)
     bay = _extend_bottom_mount_contact_faces_to_floor(bay)
+    bay = _replace_lower_side_recesses_with_wall_continuations(bay, outer_y)
 
     if len(bay.solids()) != 1 or not bay.is_valid:
         raise RuntimeError("The ST3215 motor bay is not one valid solid")
     bay.label = "st3215_rear_motor_bay"
     return bay
+
+if __name__ == "__main__":
+    from ocp_vscode import show
+
+    show(gen_step())

@@ -65,6 +65,17 @@ or other robot parts without copying fit-critical geometry.
   The exact paired lower contact profiles at `Z = -19.025` are raised 2.85 mm
   to the same `Z = -16.175` fitting floor. Their native face wires preserve the
   lower mounting-hole openings and the local profile boundary.
+  The mirrored upper side pockets formerly backed by flat faces at `X = -1.5`,
+  centered at `Y = +/-10` over `Z = 13.4..16.075`, are filled to the
+  continuation of the slightly sloped main-wall plane. Their connected
+  flat/curved side recesses are also replaced by a straight continuation of
+  the neighboring `Y = +/-12.6117` cavity walls. This removes only this
+  mirrored upper recess pair; the other keyed fitting grooves remain intact.
+  The mirrored lower recesses around the former cylindrical and stepped
+  surfaces over `Z = -16.075..-13` are replaced by ruled continuations of the
+  neighboring sloped rear wall, sloped side walls, and radius-2 corner walls.
+  The replacement stops at `Z = -16.075` so the complete lower 2 mm pilot
+  sleeves and the fitting floor immediately below remain unchanged.
   These dimensions and step
   direction reproduce the matching 20.5 mm-spaced pattern inspected in the
   original SO-101 upper arm; the unrelated 5.4/3.0 mm pattern elsewhere on that
