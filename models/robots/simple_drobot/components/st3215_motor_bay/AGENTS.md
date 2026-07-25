@@ -23,7 +23,9 @@ or other robot parts without copying fit-critical geometry.
 - The flat attachment datum is the outer YZ face at `X = 0`.
 - The bay extends from `X = -16` to `X = 0`.
 - The servo inserts from negative X and seats against the rim at `X = -1.5`.
-- The central opening through the attachment rim is reserved for cabling.
+- The earlier central cable opening is intentionally closed by the current
+  rear-wall extension. A later assembly must provide a different cable route
+  before this bay can be treated as ready for physical installation.
 - Import `gen_step()` into a future part and fuse or glue the `X = 0` perimeter
   face to that part. Keep the component in these local coordinates until the
   consuming part supplies its placement.
@@ -52,6 +54,17 @@ or other robot parts without copying fit-critical geometry.
   positive-Z cleanup regions at `X = -3.9..-1.5`, centered at `Y = +/-10`,
   trim the remaining screw-tab imprints back to the `Z = 16.075` fitting
   floor. They must remain local and must not erase the neighboring keyed rails.
+  The exact paired top contact profiles at `Z = 19.025` are then extruded
+  2.95 mm in negative Z so their lower surfaces also terminate on the
+  `Z = 16.075` fitting floor; their native face wires preserve the local holes
+  and boundary cutouts.
+  The slightly sloped rear contact face that begins at `Z = 8.575` is extended
+  as a solid wall down to the lower fitting floor at `Z = -16.175`. The
+  extension follows the face's native X/Z slope and intentionally closes the
+  former central cable opening in this range.
+  The exact paired lower contact profiles at `Z = -19.025` are raised 2.85 mm
+  to the same `Z = -16.175` fitting floor. Their native face wires preserve the
+  lower mounting-hole openings and the local profile boundary.
   These dimensions and step
   direction reproduce the matching 20.5 mm-spaced pattern inspected in the
   original SO-101 upper arm; the unrelated 5.4/3.0 mm pattern elsewhere on that

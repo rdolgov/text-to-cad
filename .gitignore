@@ -35,5 +35,8 @@ coverage
 *.stp.glb.lock
 tmp/
 
+# Local robot test renders
+/models/robots/**/*.png
+
 # Local printer credentials
 /bambu-printers.json

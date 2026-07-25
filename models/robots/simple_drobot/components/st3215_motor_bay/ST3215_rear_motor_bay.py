@@ -4,6 +4,8 @@ The printable bay is intentionally independent of any limb.  Its flat
 attachment datum is the outer face at X=0, and the bay extends toward negative
 X.  A future limb can import ``gen_step()`` and fuse that face to its own
 geometry without copying the fit-critical servo cavity.
+from build123d import *
+from build123d import *
 
 Coordinate convention:
     - Units are millimeters.
@@ -17,7 +19,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from build123d import Align, Box, Cylinder, Location, Shape, import_step
+from build123d import (
+    Align,
+    Box,
+    Cylinder,
+    Face,
+    GeomType,
+    Location,
+    Shape,
+    Vector,
+    Wire,
+    extrude,
+    import_step,
+)
 
 
 ST3215_SERVO_STEP = (
@@ -68,6 +82,7 @@ SERVO_TOP_MOUNT_FACE_Z_MM = 19.025
 SERVO_BOTTOM_MOUNT_FACE_Z_MM = -19.025
 SERVO_TOP_ACCESS_REACH_Z_MM = 14.0
 SERVO_BOTTOM_ACCESS_REACH_Z_MM = -13.0
+SERVO_LOWER_FITTING_FLOOR_Z_MM = -16.175
 
 # Public datum: the outer flat face used to attach this bay to another part.
 ATTACHMENT_DATUM_X_MM = 0.0
@@ -424,6 +439,135 @@ def _add_servo_mount_step_sleeves(
     return bay
 
 
+def _extend_top_mount_contact_faces_to_floor(bay: Shape) -> Shape:
+    """Extrude the paired top contact profiles down to the fitting floor."""
+    top_mount_face_z = float(SERVO_TOP_MOUNT_FACE_Z_MM)
+    extension_depth = float(SERVO_MOUNT_INNER_PILOT_DEPTH_MM)
+    coordinate_tolerance = 1.0e-5
+
+    contact_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and abs(face.center().Z - top_mount_face_z) <= coordinate_tolerance
+        and face.normal_at().Z < -0.99
+        and abs(face.bounding_box().min.X + 9.8117) <= coordinate_tolerance
+        and abs(face.bounding_box().max.X + 3.8117) <= coordinate_tolerance
+        and abs(face.center().Y) > 7.0
+    ]
+    if len(contact_faces) != 2:
+        raise RuntimeError(
+            "Could not resolve both top contact profiles for floor extension"
+        )
+
+    for face in contact_faces:
+        extension = extrude(face, amount=extension_depth)
+        bay = _largest_connected_solid(
+            bay.fuse(extension),
+            "ST3215 top contact-profile extension",
+        )
+    return bay
+
+
+def _extend_rear_contact_face_to_lower_floor(bay: Shape) -> Shape:
+    """Continue the sloped rear contact wall down to the lower fitting floor."""
+    target_floor_z = float(SERVO_LOWER_FITTING_FLOOR_Z_MM)
+    coordinate_tolerance = 1.0e-5
+
+    rear_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and face.normal_at().X < -0.99
+        and abs(face.bounding_box().min.X + 1.69544) <= 2.0e-4
+        and abs(face.bounding_box().max.X + 1.6117) <= coordinate_tolerance
+        and abs(face.bounding_box().min.Z - 8.575) <= coordinate_tolerance
+        and abs(face.bounding_box().max.Z - 14.574975) <= 2.0e-4
+        and face.bounding_box().size.Y > 20.0
+    ]
+    target_floors = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and face.normal_at().Z > 0.99
+        and abs(face.center().Z - target_floor_z) <= coordinate_tolerance
+        and abs(face.bounding_box().min.X + 16.0) <= coordinate_tolerance
+        and face.bounding_box().max.X < -2.0
+        and face.bounding_box().size.Y > 20.0
+    ]
+    if len(rear_faces) != 1 or len(target_floors) != 1:
+        raise RuntimeError(
+            "Could not resolve the rear contact face and lower fitting floor"
+        )
+
+    rear_face = rear_faces[0]
+    target_floor_z = target_floors[0].center().Z
+    rear_bbox = rear_face.bounding_box()
+    rear_center = rear_face.center()
+    rear_normal = rear_face.normal_at()
+    if abs(rear_normal.X) <= coordinate_tolerance:
+        raise RuntimeError("Rear contact face cannot be extended from a vertical plane")
+
+    def plane_x_at(z: float) -> float:
+        return rear_center.X - (rear_normal.Z / rear_normal.X) * (
+            z - rear_center.Z
+        )
+
+    top_z = rear_bbox.min.Z
+    top_x = plane_x_at(top_z)
+    bottom_x = plane_x_at(target_floor_z)
+    profile_wire = Wire.make_polygon(
+        [
+            Vector(top_x, top_z),
+            Vector(ATTACHMENT_DATUM_X_MM, top_z),
+            Vector(ATTACHMENT_DATUM_X_MM, target_floor_z),
+            Vector(bottom_x, target_floor_z),
+        ],
+        close=True,
+    )
+    profile_face = Face(profile_wire).moved(
+        Location((0.0, rear_bbox.min.Y, 0.0), (90.0, 0.0, 0.0))
+    )
+    extension = extrude(profile_face, amount=rear_bbox.size.Y)
+    return _largest_connected_solid(
+        bay.fuse(extension),
+        "ST3215 rear contact-wall extension",
+    )
+
+
+def _extend_bottom_mount_contact_faces_to_floor(bay: Shape) -> Shape:
+    """Raise the paired lower contact profiles to the lower fitting floor."""
+    bottom_mount_face_z = float(SERVO_BOTTOM_MOUNT_FACE_Z_MM)
+    target_floor_z = float(SERVO_LOWER_FITTING_FLOOR_Z_MM)
+    extension_height = target_floor_z - bottom_mount_face_z
+    coordinate_tolerance = 1.0e-5
+
+    contact_faces = [
+        face
+        for face in bay.faces()
+        if face.geom_type == GeomType.PLANE
+        and abs(face.center().Z - bottom_mount_face_z) <= coordinate_tolerance
+        and face.normal_at().Z > 0.99
+        and abs(face.bounding_box().min.X + 6.0617) <= coordinate_tolerance
+        and -0.5 < face.bounding_box().max.X < -0.3
+        and abs(face.center().Y) > 7.0
+    ]
+    if len(contact_faces) != 2:
+        raise RuntimeError(
+            "Could not resolve both lower contact profiles for floor extension"
+        )
+    if extension_height <= 0.0:
+        raise ValueError("Lower contact-profile extension height must be positive")
+
+    for face in contact_faces:
+        extension = extrude(face, amount=extension_height)
+        bay = _largest_connected_solid(
+            bay.fuse(extension),
+            "ST3215 lower contact-profile extension",
+        )
+    return bay
+
+
 def gen_step() -> Shape:
     """Return the standalone, STEP-ready ST3215 rear motor bay."""
     clearance_y = float(SOCKET_CLEARANCE_Y_PER_SIDE_MM)
@@ -538,6 +682,9 @@ def gen_step() -> Shape:
             "ST3215 mount-profile clearance cut",
         )
     bay = _add_servo_mount_step_sleeves(bay, outer_z, overtravel)
+    bay = _extend_top_mount_contact_faces_to_floor(bay)
+    bay = _extend_rear_contact_face_to_lower_floor(bay)
+    bay = _extend_bottom_mount_contact_faces_to_floor(bay)
 
     if len(bay.solids()) != 1 or not bay.is_valid:
         raise RuntimeError("The ST3215 motor bay is not one valid solid")
